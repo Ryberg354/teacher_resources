@@ -1,0 +1,13 @@
+
+# Python cache
+__pycache__/
+
+# Virtual environment
+.venv/
+
+# Env file
+.env
+
+# Local SQLite databases (inside instance/)
+instance/*.db
+instance/*.sqlite
