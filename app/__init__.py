@@ -19,5 +19,7 @@ def create_app(config_name=None):
 
     app.register_blueprint(main_bp)
 
+    from . import models
+
 
     return app
