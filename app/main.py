@@ -1,11 +1,42 @@
 import jwt
 from datetime import datetime, timedelta, timezone
-from flask import Blueprint, jsonify, request, current_app
+from flask import Blueprint, jsonify, request, current_app, g
 from .models import User
 from .extensions import db
 from werkzeug.security import generate_password_hash, check_password_hash
 
 main_bp = Blueprint("main", __name__, url_prefix="/main")
+
+def jwt_required(fn):
+    def wrapper(*args, **kwargs):
+        auth_header = request.headers.get("Authorization")
+
+        if auth_header is None:
+            return jsonify({"error": "Missing Authorization header"}), 401
+
+        parts = auth_header.split()
+        if len(parts) != 2:
+            return jsonify({"error": "Missing or malformed token"}), 401
+
+        if parts[0] != "Bearer":
+            return jsonify({"error": "Invalid auth scheme"}), 401
+
+        token = parts[1]
+        secret = current_app.config["JWT_SECRET_KEY"]
+
+        try:
+            payload = jwt.decode(token, secret, algorithms=["HS256"])
+        except jwt.ExpiredSignatureError:
+            return jsonify({"error": "token expired, please log in again"}), 401
+        except jwt.InvalidTokenError:
+            return jsonify({"error": "invalid token"}), 401
+        except Exception:
+            return jsonify({"error": "invalid token"}), 401
+
+        g.current_user_id = int(payload["sub"])
+
+        return fn(*args, **kwargs)
+    return wrapper
 
 @main_bp.route("/hello", methods=["GET"])
 def hello():
@@ -109,3 +140,8 @@ def login():
     token = jwt.encode(payload, secret, algorithm="HS256")
 
     return jsonify({"token": token}), 200
+
+@main_bp.route("/me", methods=["GET"])
+@jwt_required
+def get_me():
+    return jsonify({"user_id": g.current_user_id}), 200
