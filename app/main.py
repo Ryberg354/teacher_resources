@@ -4,10 +4,12 @@ from flask import Blueprint, jsonify, request, current_app, g
 from .models import User
 from .extensions import db
 from werkzeug.security import generate_password_hash, check_password_hash
+from functools import wraps
 
 main_bp = Blueprint("main", __name__, url_prefix="/main")
 
 def jwt_required(fn):
+    @wraps(fn)
     def wrapper(*args, **kwargs):
         auth_header = request.headers.get("Authorization")
 
@@ -144,4 +146,58 @@ def login():
 @main_bp.route("/me", methods=["GET"])
 @jwt_required
 def get_me():
-    return jsonify({"user_id": g.current_user_id}), 200
+    
+    user_id = g.current_user_id
+
+    user = User.query.get(user_id)
+
+    if user is None:
+        return jsonify({"error": "user missing"}), 404
+    else: 
+        return jsonify({"id": user.id, "email": user.email}), 200
+    
+@main_bp.route("/me", methods=["PATCH"])
+@jwt_required
+def update_me():
+    # Find the current user from the token
+    user = User.query.get(g.current_user_id)
+    if user is None:
+        return jsonify({"error": "user missing"}), 404
+
+    # Read JSON body
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "invalid JSON body"}), 400
+
+    # Get the new email from the body
+    email = data.get("email")
+
+    # If client didn’t send email at all, just return current profile
+    if email is None:
+        return jsonify({"id": user.id, "email": user.email}), 200
+
+    # Validate email
+    if not isinstance(email, str):
+        return jsonify({"error": "email must be a string"}), 400
+
+    email = email.strip()
+    if not email:
+        return jsonify({"error": "email cannot be empty"}), 400
+
+    # Apply change and save
+    user.email = email
+    db.session.commit()
+
+    # Return updated public profile
+    return jsonify({"id": user.id, "email": user.email}), 200
+
+@main_bp.route("/admin-test", methods=["GET"])
+@jwt_required
+def admin_check():
+    user = User.query.get(g.current_user_id)
+
+    if user.role != "admin":
+        return jsonify({"error": "user not admin"}), 403
+
+    else:
+        return jsonify({"message": "admin: access granted"}), 200
